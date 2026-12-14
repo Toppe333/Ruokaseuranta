@@ -1273,8 +1273,8 @@ async function loadDay(dateStr) {
       // Jos samalle päivälle on syntynyt useampi rivi, luetaan kaikkien kirjaukset
       const idFilter = ids.join(',');
       const [entries, trainings] = await Promise.all([
-        sbGet(`food_entries?day_id=in.(${idFilter})&select=*,foods(name,kcal_per_100g,carbs_per_100g,fat_per_100g)&order=id.asc`),
-        sbGet(`training_entries?day_id=in.(${idFilter})&select=*&order=id.asc`)
+        sbGet(`food_entries?day_id=in.(${idFilter})&select=*,foods(name,kcal_per_100g,carbs_per_100g,fat_per_100g)`),
+        sbGet(`training_entries?day_id=in.(${idFilter})&select=*`)
       ]);
       if (seq !== loadSeq) return;
       entries.forEach(e => {
@@ -2464,7 +2464,7 @@ async function openRecipeEdit(name) {
   if (!f) return;
   setStatus('Ladataan reseptiä...');
   try {
-    const rows = await sbGet(`recipe_items?food_id=eq.${f.id}&select=id,ingredient_id,grams&order=id.asc`);
+    const rows = await sbGet(`recipe_items?food_id=eq.${f.id}&select=id,ingredient_id,grams`);
     const ingById = Object.fromEntries(Object.entries(ingredientsDB).map(([n, ing]) => [ing.id, n]));
     const missing = rows.filter(r => !ingById[r.ingredient_id]).length;
     recipeFormItems = rows.filter(r => ingById[r.ingredient_id]).map(r => ({
