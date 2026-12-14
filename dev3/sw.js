@@ -8,7 +8,7 @@
 // näkyy siis heti kun verkko toimii, eikä vanhaa versiota jää jumiin.
 // Kun tätä tiedostoa muutetaan, nosta VERSION-numeroa.
 
-const VERSION = 'ruoka-dev-v2';
+const VERSION = 'ruoka-dev-v3';
 const PRECACHE = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', event => {
