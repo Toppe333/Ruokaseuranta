@@ -141,6 +141,32 @@ input[type="date"] {
   transition: border-color 0.15s;
 }
 input[type="date"]:focus { border-color: var(--accent); }
+.date-nav { display: flex; align-items: center; gap: 0.3rem; }
+.date-nav button { font-size: 0.9rem; padding: 0.45rem 0.7rem; }
+.date-nav #todayBtn { font-size: 0.72rem; }
+
+/* ── PÄÄVALIKKO ── */
+.menu-wrap { position: relative; display: inline-block; }
+.search-dropdown.menu-dropdown { left: auto; right: 0; min-width: 210px; max-height: none; }
+.menu-dropdown .search-option { padding: 0.65rem 0.9rem; }
+
+/* ── RUOAT-IKKUNA ── */
+.food-admin-row {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.5rem 0; border-bottom: 1px solid var(--border);
+}
+.food-admin-row:last-child { border-bottom: none; }
+.food-admin-main { flex: 1; min-width: 0; }
+.food-admin-name { font-size: 0.8rem; }
+.food-admin-tag { font-size: 0.6rem; color: var(--accent); margin-left: 0.4rem; letter-spacing: 0.05em; }
+.food-admin-meta { font-size: 0.65rem; color: var(--muted); margin-top: 0.1rem; }
+.modal-note { font-size: 0.68rem; color: var(--muted); line-height: 1.5; margin: 0.25rem 0 0.75rem; }
+.modal-search {
+  width: 100%; font-family: 'DM Mono', monospace; font-size: 0.8rem;
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+  padding: 0.5rem 0.7rem; border-radius: var(--r); outline: none; margin-bottom: 0.5rem;
+}
+.modal-search:focus { border-color: var(--accent); }
 
 /* ── STATUS ── */
 .status-bar { font-size: 0.72rem; color: var(--muted); letter-spacing: 0.05em; min-height: 1.2em; transition: color 0.2s; }
@@ -259,6 +285,16 @@ input[type="date"]:focus { border-color: var(--accent); }
 }
 .search-option:hover, .search-option.active { background: var(--surface2); color: var(--accent); }
 .search-option.no-results { color: var(--muted); cursor: default; font-style: italic; }
+.search-option.other { color: var(--muted); }
+.search-sep {
+  padding: 0.35rem 0.7rem 0.2rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  cursor: default;
+}
 
 select, input[type="number"] {
   font-family: 'DM Mono', monospace;
@@ -587,28 +623,35 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
 <div class="header">
   <div class="header-title">
     <h1>Ruokaseuranta</h1>
-    <p>v3.2 — DEV</p>
+    <p>v3.3 — DEV</p>
   </div>
   <div class="header-actions">
     <button class="theme-btn ghost" onclick="toggleTheme()" id="themeBtn">☀️</button>
-    <button onclick="downloadCSV()" class="ghost">CSV</button>
-    <button onclick="exportJSON()" class="ghost">JSON</button>
-    <button onclick="document.getElementById('jsonImport').click()" class="ghost">Tuo JSON</button>
-    <div style="position:relative;display:inline-block" id="addFoodWrap">
-      <button onclick="toggleAddFoodPicker()" class="ghost">+ Ruoka</button>
-      <div class="search-dropdown" id="addFoodPicker" style="min-width:160px">
-        <div class="search-option" onclick="closeAddFoodPicker();openAddFoodModal()">Manuaalinen</div>
-        <div class="search-option" onclick="closeAddFoodPicker();openRecipeFoodModal()">Reseptistä</div>
+    <div class="menu-wrap" id="mainMenuWrap">
+      <button class="ghost" onclick="toggleMainMenu()" aria-haspopup="true">☰ Valikko</button>
+      <div class="search-dropdown menu-dropdown" id="mainMenu">
+        <div class="search-option" onclick="menuDo(openAddFoodModal)">+ Uusi ruoka</div>
+        <div class="search-option" onclick="menuDo(openRecipeFoodModal)">+ Ruoka reseptistä</div>
+        <div class="search-option" onclick="menuDo(openFoodsModal)">🍽 Ruoat</div>
+        <div class="search-option" onclick="menuDo(openIngredientsModal)">🧂 Raaka-aineet</div>
+        <div class="search-option" onclick="menuDo(openPresetsModal)">📋 Vakioateriat</div>
+        <div class="search-sep">Tiedot</div>
+        <div class="search-option" onclick="menuDo(downloadCSV)">Vie CSV</div>
+        <div class="search-option" onclick="menuDo(exportJSON)">Vie JSON</div>
+        <div class="search-option" onclick="menuDo(() => document.getElementById('jsonImport').click())">Tuo JSON</div>
       </div>
     </div>
-    <button onclick="openIngredientsModal()" class="ghost">🧂 Raaka-aineet</button>
-    <button onclick="openPresetsModal()" class="ghost">📋 Vakioateriat</button>
     <input type="file" id="jsonImport" accept=".json" onchange="importJSON(event)" style="display:none">
   </div>
 </div>
 
 <div class="date-row">
-  <input type="date" id="date">
+  <div class="date-nav">
+    <button class="ghost" onclick="shiftDay(-1)" aria-label="Edellinen päivä">‹</button>
+    <input type="date" id="date">
+    <button class="ghost" onclick="shiftDay(1)" aria-label="Seuraava päivä">›</button>
+    <button class="ghost" id="todayBtn" onclick="goToday()">Tänään</button>
+  </div>
   <div id="statusMsg" class="status-bar"></div>
 </div>
 
@@ -714,10 +757,18 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
   </div>
 </div>
 
+<!-- RUOAT MODAL (selaus ja muokkaus) -->
+<div class="modal-backdrop" id="foodsModal" style="align-items:flex-start;padding-top:2rem">
+  <div class="modal" style="max-width:520px">
+    <h3 id="foodsModalTitle">Ruoat</h3>
+    <div id="foodsModalContent"></div>
+  </div>
+</div>
+
 <!-- RESEPTIRUOKA MODAL -->
 <div class="modal-backdrop" id="recipeFoodModal" style="align-items:flex-start;padding-top:2rem">
   <div class="modal" style="max-width:540px;overflow:visible">
-    <h3>Luo ruoka reseptistä</h3>
+    <h3 id="recipeFoodTitle">Luo ruoka reseptistä</h3>
     <div id="recipeFoodContent" style="max-height:75vh;overflow-y:auto;overflow-x:visible"></div>
   </div>
 </div>
@@ -783,17 +834,47 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW-rekisteröinti epäonnistui:', err));
 }
 
-// + Ruoka picker
-function toggleAddFoodPicker() {
-  document.getElementById('addFoodPicker').classList.toggle('open');
+// Päävalikko (harvemmin käytetyt toiminnot)
+function toggleMainMenu() {
+  const menu = document.getElementById('mainMenu');
+  const open = menu.classList.toggle('open');
+  if (!open) return;
+  // Avaa vasemmalle tai oikealle sen mukaan, kumpaan suuntaan on tilaa
+  const btn = document.querySelector('#mainMenuWrap > button').getBoundingClientRect();
+  const fitsLeftward = btn.right - menu.offsetWidth >= 8;
+  menu.style.left  = fitsLeftward ? 'auto' : '0';
+  menu.style.right = fitsLeftward ? '0' : 'auto';
 }
-function closeAddFoodPicker() {
-  document.getElementById('addFoodPicker').classList.remove('open');
+function closeMainMenu() {
+  document.getElementById('mainMenu').classList.remove('open');
 }
+function menuDo(fn) { closeMainMenu(); fn(); }
 document.addEventListener('click', e => {
-  const wrap = document.getElementById('addFoodWrap');
-  if (wrap && !wrap.contains(e.target)) closeAddFoodPicker();
+  const wrap = document.getElementById('mainMenuWrap');
+  if (wrap && !wrap.contains(e.target)) closeMainMenu();
 });
+
+// Päivän vaihto napeilla
+function setDateAndLoad(dateStr) {
+  document.getElementById('date').value = dateStr;
+  loadDay(dateStr);
+}
+function shiftDay(n) {
+  const d = parseLocalDate(currentDate || todayStr());
+  d.setDate(d.getDate() + n);
+  setDateAndLoad(localDateStr(d));
+}
+function goToday() { setDateAndLoad(todayStr()); }
+
+// Mikä ateria avataan sivun avautuessa (kellonajan mukaan)
+function mealForNow(d = new Date()) {
+  const h = d.getHours();
+  if (h < 11) return 'aamupala';
+  if (h < 13) return 'lounas';
+  if (h < 16) return 'valipalat';  // 13–15 (+ 15–16)
+  if (h < 19) return 'illallinen'; // 16–19
+  return 'iltapala';               // 19–23 (+ 23–24)
+}
 
 // =============================================
 // Supabase
@@ -925,7 +1006,7 @@ function buildMealSections() {
   allMeals.forEach((meal, idx) => {
     const color  = MEAL_COLORS[meal];
     const label  = MEAL_LABELS[meal];
-    const isOpen = idx === 0;
+    const isOpen = meal === mealForNow();
 
     const sec = document.createElement('div');
     sec.className = 'meal-section' + (isOpen ? ' open' : '');
@@ -1019,28 +1100,47 @@ function buildQuickPicks() {
 // =============================================
 // Pikahaku
 // =============================================
-function filterFoods(meal) {
-  const q    = document.getElementById('search-'+meal).value.toLowerCase().trim();
-  const drop = document.getElementById('dropdown-'+meal);
-  const opts = Object.entries(foodsDB)
-    .filter(([name, f]) => f.meal_types.includes(meal) && (
-      f.label.toLowerCase().includes(q) || name.toLowerCase().includes(q)
-    ))
-    .sort(([,a],[,b]) => a.label.localeCompare(b.label,'fi'));
+// Hakutulokset: kaikki ruoat, joiden nimi täsmää. Valittujen aterioiden ruoat
+// ensin, sitten muut (merkitään own:false → näytetään himmeämpänä).
+function searchFoods(meals, q) {
+  q = (q || '').toLowerCase().trim();
+  const byLabel = ([,a],[,b]) => a.label.localeCompare(b.label,'fi');
+  const hits = Object.entries(foodsDB)
+    .filter(([name, f]) => f.label.toLowerCase().includes(q) || name.toLowerCase().includes(q));
+  const isOwn = f => (f.meal_types || []).some(m => meals.includes(m));
+  return [
+    ...hits.filter(([,f]) => isOwn(f)).sort(byLabel).map(([name, f]) => ({ name, f, own: true })),
+    ...hits.filter(([,f]) => !isOwn(f)).sort(byLabel).map(([name, f]) => ({ name, f, own: false }))
+  ];
+}
 
+// Täyttää hakulistan; onPick(name) kutsutaan valinnasta
+function fillFoodDropdown(drop, results, onPick) {
   drop.innerHTML = '';
-  if (!opts.length) {
+  if (!results.length) {
     drop.innerHTML = '<div class="search-option no-results">Ei tuloksia</div>';
-  } else {
-    opts.forEach(([name, f], i) => {
-      const div = document.createElement('div');
-      div.className = 'search-option' + (i === 0 ? ' active' : '');
-      div.textContent = f.label;
-      div.dataset.name = name;
-      div.onclick = () => selectFood(meal, name);
-      drop.appendChild(div);
-    });
+    return;
   }
+  results.forEach(({ name, f, own }, i) => {
+    if (!own && (i === 0 || results[i-1].own)) {
+      const sep = document.createElement('div');
+      sep.className = 'search-sep';
+      sep.textContent = 'Muut ruoat';
+      drop.appendChild(sep);
+    }
+    const div = document.createElement('div');
+    div.className = 'search-option' + (i === 0 ? ' active' : '') + (own ? '' : ' other');
+    div.textContent = f.label;
+    div.dataset.name = name;
+    div.onclick = () => onPick(name);
+    drop.appendChild(div);
+  });
+}
+
+function filterFoods(meal) {
+  const q    = document.getElementById('search-'+meal).value;
+  const drop = document.getElementById('dropdown-'+meal);
+  fillFoodDropdown(drop, searchFoods([meal], q), name => selectFood(meal, name));
   drop.classList.add('open');
 }
 
@@ -1131,6 +1231,7 @@ function toggleMeal(meal) {
 async function loadDay(dateStr) {
   const seq = ++loadSeq;
   currentDate     = dateStr;
+  document.getElementById('todayBtn').style.visibility = dateStr === todayStr() ? 'hidden' : 'visible';
   dayId           = null;
   ensureDayPromise = null;
   dayEntries      = { aamupala:[], lounas:[], valipalat:[], illallinen:[], iltapala:[] };
@@ -1430,12 +1531,12 @@ function renderEditRow(meal, i, entry, food) {
   const grams = entry.grams;
   const maxSlider = Math.max(500, grams > 250 ? grams * 2 : 500);
 
-  // Build food options for dropdown (filtered by this meal type)
-  const foodOptions = Object.entries(foodsDB)
-    .filter(([,f]) => f.meal_types.includes(meal))
-    .sort(([,a],[,b]) => a.label.localeCompare(b.label,'fi'))
-    .map(([name, f]) => `<option value="${esc(name)}" ${name===entry.name?'selected':''}>${esc(f.label)}</option>`)
-    .join('');
+  // Ruokavalinta: tämän aterian ruoat ensin, muut omassa ryhmässään
+  const opt = ({name, f}) => `<option value="${esc(name)}" ${name===entry.name?'selected':''}>${esc(f.label)}</option>`;
+  const all = searchFoods([meal], '');
+  const own = all.filter(r => r.own), other = all.filter(r => !r.own);
+  const foodOptions = own.map(opt).join('') +
+    (other.length ? `<optgroup label="Muut ruoat">${other.map(opt).join('')}</optgroup>` : '');
 
   return `<div class="food-item-edit">
     <div class="edit-food-header">
@@ -1698,13 +1799,7 @@ function filterPresetFoods() {
   const selectedMeals = Array.from(document.querySelectorAll('#preset-meals input:checked')).map(cb => cb.value);
   if (!selectedMeals.length) return;
 
-  const opts = Object.entries(foodsDB)
-    .filter(([name, f]) => {
-      const matchesMeal = f.meal_types.some(mt => selectedMeals.includes(mt));
-      const matchesQuery = f.label.toLowerCase().includes(q) || name.toLowerCase().includes(q);
-      return matchesMeal && matchesQuery;
-    })
-    .sort(([,a],[,b]) => a.label.localeCompare(b.label,'fi'));
+  const results = searchFoods(selectedMeals, q);
 
   // Remove old fixed dropdown
   let drop = document.getElementById('preset-dropdown-fixed');
@@ -1721,19 +1816,7 @@ function filterPresetFoods() {
   drop.style.left = rect.left + 'px';
   drop.style.width = rect.width + 'px';
 
-  drop.innerHTML = '';
-  if (!opts.length) {
-    drop.innerHTML = '<div class="search-option no-results">Ei tuloksia</div>';
-  } else {
-    opts.forEach(([name, f], i) => {
-      const div = document.createElement('div');
-      div.className = 'search-option' + (i === 0 ? ' active' : '');
-      div.textContent = f.label;
-      div.dataset.name = name;
-      div.onclick = () => selectPresetFood(name);
-      drop.appendChild(div);
-    });
-  }
+  fillFoodDropdown(drop, results, selectPresetFood);
   drop.style.display = 'block';
 }
 
@@ -2001,8 +2084,13 @@ document.getElementById('ingredientsModal').addEventListener('click', e => {
 document.getElementById('recipeFoodModal').addEventListener('click', e => {
   if (e.target === e.currentTarget) closeRecipeFoodModal();
 });
+document.getElementById('foodsModal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeFoodsModal();
+});
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') {
+    closeMainMenu();
+    closeFoodsModal();
     closeAddFoodModal();
     closePresetsModal();
     closePresetDropdown();
@@ -2025,6 +2113,115 @@ document.addEventListener('click', e => {
     closeRecipeDropdown();
   }
 });
+
+// =============================================
+// Ruoat — selaus ja muokkaus
+// =============================================
+let recipeFoodIds = new Set(); // reseptistä luotujen ruokien id:t
+
+async function openFoodsModal() {
+  document.getElementById('foodsModal').classList.add('open');
+  renderFoodsModalList();
+  try {
+    const rows = await sbGet('recipe_items?select=food_id');
+    recipeFoodIds = new Set(rows.map(r => r.food_id));
+    renderFoodsModalRows();
+  } catch (e) { console.warn('Reseptitietojen latausvirhe:', e); }
+}
+function closeFoodsModal() {
+  document.getElementById('foodsModal').classList.remove('open');
+}
+
+function renderFoodsModalList() {
+  document.getElementById('foodsModalTitle').textContent = 'Ruoat';
+  document.getElementById('foodsModalContent').innerHTML = `
+    <div style="display:flex;gap:0.5rem;margin-bottom:0.75rem;flex-wrap:wrap">
+      <button class="primary" onclick="closeFoodsModal();openAddFoodModal()">+ Uusi ruoka</button>
+      <button onclick="closeFoodsModal();openRecipeFoodModal()">+ Reseptistä</button>
+    </div>
+    <input type="text" class="modal-search" id="foods-filter" placeholder="Hae ruokaa..." oninput="renderFoodsModalRows()" autocomplete="off">
+    <div id="foods-admin-list"></div>
+    <div class="modal-actions"><button class="ghost" onclick="closeFoodsModal()">Sulje</button></div>`;
+  renderFoodsModalRows();
+}
+
+function renderFoodsModalRows() {
+  const list = document.getElementById('foods-admin-list');
+  if (!list) return;
+  const q = (document.getElementById('foods-filter')?.value || '').toLowerCase().trim();
+  const rows = Object.entries(foodsDB)
+    .filter(([name, f]) => f.label.toLowerCase().includes(q) || name.toLowerCase().includes(q))
+    .sort(([,a],[,b]) => a.label.localeCompare(b.label,'fi'));
+  if (!rows.length) { list.innerHTML = '<p class="modal-note">Ei ruokia.</p>'; return; }
+  list.innerHTML = rows.map(([name, f]) => `
+    <div class="food-admin-row">
+      <div class="food-admin-main">
+        <div class="food-admin-name">${esc(f.label)}${recipeFoodIds.has(f.id) ? '<span class="food-admin-tag">RESEPTI</span>' : ''}</div>
+        <div class="food-admin-meta">${f.kcal} kcal · ${f.carbs} hh · ${f.fat} r /100g · ${esc((f.meal_types||[]).map(m => MEAL_LABELS[m] || m).join(', ') || 'ei aterioita')}</div>
+      </div>
+      <button class="edit-btn" onclick="editFood(${jsArg(name)})" title="Muokkaa">✏️</button>
+    </div>`).join('');
+}
+
+function editFood(name) {
+  const f = foodsDB[name];
+  if (!f) return;
+  if (recipeFoodIds.has(f.id)) { closeFoodsModal(); openRecipeEdit(name); }
+  else renderFoodEditForm(name);
+}
+
+const HISTORY_NOTE = 'Huom: päivien summat lasketaan ruoan nykyisistä arvoista, joten ravintoarvojen muutos näkyy myös menneissä päivissä, joilla ruokaa on syöty.';
+
+function renderFoodEditForm(name) {
+  const f = foodsDB[name];
+  document.getElementById('foodsModalTitle').textContent = 'Muokkaa ruokaa';
+  const meals = MEALS.map(m => `<label class="meal-check"><input type="checkbox" value="${m}" ${(f.meal_types||[]).includes(m)?'checked':''}> ${MEAL_LABELS[m]}</label>`).join('');
+  document.getElementById('foodsModalContent').innerHTML = `
+    <div class="modal-field"><label>Näyttönimi</label><input type="text" id="fe-label" value="${esc(f.label)}"></div>
+    <div class="modal-field"><label>Kalorit / 100g</label><input type="number" id="fe-kcal" value="${f.kcal}" step="0.1"></div>
+    <div class="modal-field"><label>Hiilihydraatit / 100g</label><input type="number" id="fe-carbs" value="${f.carbs}" step="0.1"></div>
+    <div class="modal-field"><label>Rasva / 100g</label><input type="number" id="fe-fat" value="${f.fat}" step="0.1"></div>
+    <div class="modal-field"><label>Oletusgrammamäärä</label><input type="number" id="fe-default" value="${f.default_grams || ''}"></div>
+    <div class="modal-field"><label>Ateriat (näkyy näissä hakujen alussa)</label><div class="meal-checkboxes" id="fe-meals">${meals}</div></div>
+    <p class="modal-note">${HISTORY_NOTE}</p>
+    <div class="modal-actions">
+      <button class="ghost" onclick="renderFoodsModalList()">Peruuta</button>
+      <button class="primary" onclick="updateFood(${jsArg(name)})">Tallenna</button>
+    </div>`;
+  document.getElementById('fe-label').focus();
+}
+
+async function updateFood(name) {
+  const f = foodsDB[name];
+  if (!f) return;
+  const label = document.getElementById('fe-label').value.trim();
+  const kcal  = parseFloat(document.getElementById('fe-kcal').value) || 0;
+  const carbs = parseFloat(document.getElementById('fe-carbs').value) || 0;
+  const fat   = parseFloat(document.getElementById('fe-fat').value) || 0;
+  const defG  = parseInt(document.getElementById('fe-default').value) || 0;
+  const mealTypes = Array.from(document.querySelectorAll('#fe-meals input:checked')).map(cb => cb.value);
+  if (!label) { alert('Näyttönimi on pakollinen.'); return; }
+  if (!mealTypes.length) { alert('Valitse vähintään yksi ateria.'); return; }
+
+  setStatus('Tallennetaan...');
+  try {
+    await sbPatch(`foods?id=eq.${f.id}`, {
+      label, kcal_per_100g: kcal, carbs_per_100g: carbs, fat_per_100g: fat,
+      default_grams: defG, meal_types: mealTypes
+    });
+    Object.assign(f, { label, kcal, carbs, fat, default_grams: defG, meal_types: mealTypes });
+    setStatus(`${label} päivitetty ✓`, 'ok');
+    refreshAfterFoodChange();
+    renderFoodsModalList();
+  } catch (e) { alert('Virhe: ' + e.message); setStatus(''); }
+}
+
+// Ruoan arvot muuttuivat → päivän luvut ja 5 päivän yhteenveto uusiksi
+function refreshAfterFoodChange() {
+  render();
+  fiveDayDate = currentDate;
+  renderFiveDaySummary(currentDate);
+}
 
 // =============================================
 // Raaka-aineet (Ingredients)
@@ -2182,49 +2379,91 @@ async function deleteIngredient(name) {
 // =============================================
 let recipeFormItems = []; // [{ing_name, ing_label, grams}]
 let recipeSelectedIng = null;
+let recipeEditFoodName = null; // null = uusi resepti, muuten muokattavan ruoan tunniste
+let recipeOldItemIds   = [];   // muokkauksessa: korvattavat recipe_items-rivit
+let recipeFormInit     = { name:'', label:'', def:'', meals:[] };
 
 function openRecipeFoodModal() {
   recipeFormItems = [];
   recipeSelectedIng = null;
+  recipeEditFoodName = null;
+  recipeOldItemIds = [];
+  recipeFormInit = { name:'', label:'', def:'', meals:[] };
+  document.getElementById('recipeFoodTitle').textContent = 'Luo ruoka reseptistä';
+  document.getElementById('recipeFoodContent').innerHTML = '';
   document.getElementById('recipeFoodModal').classList.add('open');
   renderRecipeFoodForm();
 }
+
+// Avaa reseptistä luodun ruoan muokattavaksi
+async function openRecipeEdit(name) {
+  const f = foodsDB[name];
+  if (!f) return;
+  setStatus('Ladataan reseptiä...');
+  try {
+    const rows = await sbGet(`recipe_items?food_id=eq.${f.id}&select=id,ingredient_id,grams&order=id.asc`);
+    const ingById = Object.fromEntries(Object.entries(ingredientsDB).map(([n, ing]) => [ing.id, n]));
+    const missing = rows.filter(r => !ingById[r.ingredient_id]).length;
+    recipeFormItems = rows.filter(r => ingById[r.ingredient_id]).map(r => ({
+      ing_name: ingById[r.ingredient_id], ing_label: ingredientsDB[ingById[r.ingredient_id]].label, grams: r.grams
+    }));
+    recipeOldItemIds = rows.map(r => r.id);
+    recipeEditFoodName = name;
+    recipeSelectedIng = null;
+    recipeFormInit = { name, label: f.label, def: f.default_grams || '', meals: f.meal_types || [] };
+    document.getElementById('recipeFoodTitle').textContent = 'Muokkaa reseptiä';
+    document.getElementById('recipeFoodContent').innerHTML = '';
+    document.getElementById('recipeFoodModal').classList.add('open');
+    renderRecipeFoodForm();
+    setStatus(missing ? `${missing} raaka-ainetta on poistettu, ne puuttuvat reseptistä` : '', missing ? 'error' : '');
+  } catch (e) { setStatus('Virhe: ' + e.message, 'error'); }
+}
+
 function closeRecipeFoodModal() {
   document.getElementById('recipeFoodModal').classList.remove('open');
   document.getElementById('recipe-dropdown-fixed')?.remove();
 }
 
+// Lomakkeen nykyiset arvot (jos lomake on jo auki), muuten alkuarvot
+function readRecipeFormFields() {
+  if (!document.getElementById('rf-label')) return recipeFormInit;
+  return {
+    name:  document.getElementById('rf-name').value,
+    label: document.getElementById('rf-label').value,
+    def:   document.getElementById('rf-default').value,
+    meals: Array.from(document.querySelectorAll('#rf-meals input:checked')).map(cb => cb.value)
+  };
+}
+
 function renderRecipeFoodForm() {
   const content = document.getElementById('recipeFoodContent');
+  const v = readRecipeFormFields();
+  const editing = !!recipeEditFoodName;
 
-  const mealChecks = MEALS.map(m => {
-    return `<label class="meal-check"><input type="checkbox" value="${m}"> ${MEAL_LABELS[m]}</label>`;
-  }).join('');
+  const mealChecks = MEALS.map(m =>
+    `<label class="meal-check"><input type="checkbox" value="${m}" ${v.meals.includes(m)?'checked':''}> ${MEAL_LABELS[m]}</label>`
+  ).join('');
 
-  let itemsHtml = '';
-  recipeFormItems.forEach((it, i) => {
-    itemsHtml += `<div class="preset-builder-item">
+  const itemsHtml = recipeFormItems.map((it, i) => `<div class="preset-builder-item">
       <span class="preset-builder-item-name">${esc(it.ing_label)}</span>
       <span class="preset-builder-item-grams">${it.grams}g</span>
       <button class="danger" onclick="removeRecipeItem(${i})">✕</button>
-    </div>`;
-  });
+    </div>`).join('');
 
-  // Calculate totals
   const calc = calcRecipe();
 
   content.innerHTML = `
     <div class="modal-field">
       <label class="preset-section-label">Ruoan nimi (tunniste)</label>
-      <input type="text" id="rf-name" placeholder="esim. kanakastike_kevyt">
+      <input type="text" id="rf-name" value="${esc(v.name)}" placeholder="esim. kanakastike_kevyt" ${editing ? 'disabled style="opacity:0.6"' : ''}>
     </div>
     <div class="modal-field">
       <label class="preset-section-label">Näyttönimi</label>
-      <input type="text" id="rf-label" placeholder="esim. Kanakastike kevyt">
+      <input type="text" id="rf-label" value="${esc(v.label)}" placeholder="esim. Kanakastike kevyt">
     </div>
     <div class="modal-field">
       <label class="preset-section-label">Oletusgrammamäärä</label>
-      <input type="number" id="rf-default" placeholder="0">
+      <input type="number" id="rf-default" value="${esc(v.def)}" placeholder="0">
     </div>
     <div class="modal-field">
       <label class="preset-section-label">Ateriatyypit</label>
@@ -2258,9 +2497,10 @@ function renderRecipeFoodForm() {
         </div>
       </div>` : ''}
     </div>
+    ${editing ? `<p class="modal-note">${HISTORY_NOTE} Arvot lasketaan raaka-aineiden nykyisistä arvoista.</p>` : ''}
     <div class="modal-actions">
       <button class="ghost" onclick="closeRecipeFoodModal()">Peruuta</button>
-      <button class="primary" onclick="submitRecipeFood()">Luo ruoka</button>
+      <button class="primary" onclick="submitRecipeFood()">${editing ? 'Tallenna muutokset' : 'Luo ruoka'}</button>
     </div>
   `;
 }
@@ -2366,40 +2606,18 @@ function addRecipeItem() {
   const ing = ingredientsDB[recipeSelectedIng];
   recipeFormItems.push({ ing_name: recipeSelectedIng, ing_label: ing.label, grams });
   recipeSelectedIng = null;
-  // Re-render preserving name/label/meals values
-  const savedName = document.getElementById('rf-name')?.value || '';
-  const savedLabel = document.getElementById('rf-label')?.value || '';
-  const savedDefault = document.getElementById('rf-default')?.value || '';
-  const savedMeals = Array.from(document.querySelectorAll('#rf-meals input:checked')).map(cb => cb.value);
-  renderRecipeFoodForm();
-  // Restore values
-  if (savedName) document.getElementById('rf-name').value = savedName;
-  if (savedLabel) document.getElementById('rf-label').value = savedLabel;
-  if (savedDefault) document.getElementById('rf-default').value = savedDefault;
-  savedMeals.forEach(m => {
-    const cb = document.querySelector(`#rf-meals input[value="${m}"]`);
-    if (cb) cb.checked = true;
-  });
+  renderRecipeFoodForm(); // säilyttää nimen, ateriat yms. lomakkeelta
 }
 
 function removeRecipeItem(i) {
   recipeFormItems.splice(i, 1);
-  const savedName = document.getElementById('rf-name')?.value || '';
-  const savedLabel = document.getElementById('rf-label')?.value || '';
-  const savedDefault = document.getElementById('rf-default')?.value || '';
-  const savedMeals = Array.from(document.querySelectorAll('#rf-meals input:checked')).map(cb => cb.value);
   renderRecipeFoodForm();
-  if (savedName) document.getElementById('rf-name').value = savedName;
-  if (savedLabel) document.getElementById('rf-label').value = savedLabel;
-  if (savedDefault) document.getElementById('rf-default').value = savedDefault;
-  savedMeals.forEach(m => {
-    const cb = document.querySelector(`#rf-meals input[value="${m}"]`);
-    if (cb) cb.checked = true;
-  });
 }
 
 async function submitRecipeFood() {
-  const name     = document.getElementById('rf-name').value.trim().toLowerCase().replace(/\s+/g,'_');
+  const editing  = !!recipeEditFoodName;
+  const name     = editing ? recipeEditFoodName
+                           : document.getElementById('rf-name').value.trim().toLowerCase().replace(/\s+/g,'_');
   const label    = document.getElementById('rf-label').value.trim();
   const defG     = parseInt(document.getElementById('rf-default').value) || 0;
   const mealTypes = Array.from(document.querySelectorAll('#rf-meals input:checked')).map(cb => cb.value);
@@ -2409,35 +2627,39 @@ async function submitRecipeFood() {
   if (!recipeFormItems.length) { alert('Lisää vähintään yksi raaka-aine.'); return; }
 
   const calc = calcRecipe();
+  const values = {
+    label, kcal_per_100g: calc.kcal, carbs_per_100g: calc.carbs, fat_per_100g: calc.fat,
+    default_grams: defG, meal_types: mealTypes
+  };
+  const rowsFor = foodId => recipeFormItems.filter(it => ingredientsDB[it.ing_name])
+    .map(it => ({ food_id: foodId, ingredient_id: ingredientsDB[it.ing_name].id, grams: it.grams }));
 
   setStatus('Tallennetaan...');
   try {
-    // Create food with calculated values
-    const result = await sbPost('foods', {
-      name, label,
-      kcal_per_100g: calc.kcal,
-      carbs_per_100g: calc.carbs,
-      fat_per_100g: calc.fat,
-      default_grams: defG,
-      meal_types: mealTypes
-    });
-    const foodId = result[0].id;
-
-    // Tallenna reseptin ainekset viitteeksi (yksi pyyntö)
-    const recipeRows = recipeFormItems.filter(it => ingredientsDB[it.ing_name])
-      .map(it => ({ food_id: foodId, ingredient_id: ingredientsDB[it.ing_name].id, grams: it.grams }));
-    if (recipeRows.length) await sbPost('recipe_items', recipeRows);
-
-    // Update local cache
-    foodsDB[name] = {
-      id: foodId, label,
-      kcal: calc.kcal, carbs: calc.carbs, fat: calc.fat,
-      default_grams: defG, meal_types: mealTypes
-    };
-
-    closeRecipeFoodModal();
-    setStatus(`${label} luotu reseptistä ✓`, 'ok');
-  } catch(e) { alert('Virhe: '+e.message); }
+    if (editing) {
+      const f = foodsDB[name];
+      // Uudet ainesrivit ensin, vanhat pois vasta sitten (ks. vakioateriat)
+      await sbPost('recipe_items', rowsFor(f.id));
+      if (recipeOldItemIds.length) await sbDelete(`recipe_items?id=in.(${recipeOldItemIds.join(',')})`);
+      await sbPatch(`foods?id=eq.${f.id}`, values);
+      Object.assign(f, { label, kcal: calc.kcal, carbs: calc.carbs, fat: calc.fat, default_grams: defG, meal_types: mealTypes });
+      refreshAfterFoodChange();
+      closeRecipeFoodModal();
+      setStatus(`${label} päivitetty ✓`, 'ok');
+    } else {
+      const result = await sbPost('foods', { name, ...values });
+      const foodId = result[0].id;
+      await sbPost('recipe_items', rowsFor(foodId));
+      foodsDB[name] = {
+        id: foodId, label,
+        kcal: calc.kcal, carbs: calc.carbs, fat: calc.fat,
+        default_grams: defG, meal_types: mealTypes
+      };
+      recipeFoodIds.add(foodId);
+      closeRecipeFoodModal();
+      setStatus(`${label} luotu reseptistä ✓`, 'ok');
+    }
+  } catch(e) { alert('Virhe: '+e.message); setStatus(''); }
 }
 
 // =============================================
