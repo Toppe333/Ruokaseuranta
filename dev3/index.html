@@ -2,8 +2,17 @@
 <html lang="fi" data-theme="dark">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
 <title>Ruokaseuranta</title>
+<!-- Kotivalikkoon asennettava sovellus (PWA) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#0f0f0f" id="themeColorMeta">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ruoka DEV">
 <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,600;1,9..144,300&display=swap" rel="stylesheet">
 <style>
 /* ── TEEMAT ── */
@@ -54,8 +63,14 @@ body {
   background: var(--bg);
   color: var(--text);
   min-height: 100vh;
-  padding: 1.5rem 1rem 3rem;
+  /* env(safe-area-inset-*) = iPhonen lovi, tilarivi ja kotipalkki sovellustilassa */
+  padding: calc(1.5rem + env(safe-area-inset-top, 0px))
+           calc(1rem + env(safe-area-inset-right, 0px))
+           calc(3rem + env(safe-area-inset-bottom, 0px))
+           calc(1rem + env(safe-area-inset-left, 0px));
   transition: background 0.2s, color 0.2s;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
 /* ── HEADER ── */
@@ -542,6 +557,10 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
 @media (max-width: 500px) {
   .banner-box .value { font-size: 1.2rem; }
   input[type="number"] { width: 70px; }
+  /* Ruokarivi: nimi + napit ylärivillä, grammat ja makrot alla → ✕ ei valu ruudun yli */
+  .food-item { flex-wrap: wrap; row-gap: 0.15rem; }
+  .food-item-name { min-width: 0; }
+  .food-item-meta { order: 3; flex-basis: 100%; white-space: normal; }
 }
 
 /* ── DEV BANNER ── */
@@ -549,7 +568,7 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
   background: #b04040;
   color: #fff;
   text-align: center;
-  padding: 0.4rem 0.8rem;
+  padding: calc(0.4rem + env(safe-area-inset-top, 0px)) 0.8rem 0.4rem;
   font-size: 0.72rem;
   font-weight: 500;
   letter-spacing: 0.1em;
@@ -557,7 +576,9 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
   position: sticky;
   top: 0;
   z-index: 300;
-  margin: -1.5rem -1rem 1rem;
+  margin: calc(-1.5rem - env(safe-area-inset-top, 0px))
+          calc(-1rem - env(safe-area-inset-right, 0px)) 1rem
+          calc(-1rem - env(safe-area-inset-left, 0px));
 }
 </style>
 </head>
@@ -566,7 +587,7 @@ input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
 <div class="header">
   <div class="header-title">
     <h1>Ruokaseuranta</h1>
-    <p>v2.5.1 — Supabase</p>
+    <p>v3.2 — DEV</p>
   </div>
   <div class="header-actions">
     <button class="theme-btn ghost" onclick="toggleTheme()" id="themeBtn">☀️</button>
@@ -742,17 +763,24 @@ const MEAL_LABELS = {
 // =============================================
 // TEEMA
 // =============================================
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  document.getElementById('themeBtn').textContent = theme === 'light' ? '🌙' : '☀️';
+  // Puhelimen tilarivin / selainpalkin väri seuraa teemaa
+  document.getElementById('themeColorMeta')?.setAttribute('content', theme === 'light' ? '#f5f2ec' : '#0f0f0f');
+}
 function toggleTheme() {
-  const html = document.documentElement;
-  const isDark = html.getAttribute('data-theme') === 'dark';
-  html.setAttribute('data-theme', isDark ? 'light' : 'dark');
-  document.getElementById('themeBtn').textContent = isDark ? '🌙' : '☀️';
-  localStorage.setItem('theme', isDark ? 'light' : 'dark');
+  const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+  const next = isDark ? 'light' : 'dark';
+  applyTheme(next);
+  localStorage.setItem('theme', next);
 }
 const savedTheme = localStorage.getItem('theme');
-if (savedTheme) {
-  document.documentElement.setAttribute('data-theme', savedTheme);
-  document.getElementById('themeBtn').textContent = savedTheme === 'light' ? '🌙' : '☀️';
+if (savedTheme) applyTheme(savedTheme);
+
+// Service worker: mahdollistaa kotivalikkoasennuksen ja nopean avauksen
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW-rekisteröinti epäonnistui:', err));
 }
 
 // + Ruoka picker
@@ -803,6 +831,10 @@ let isLocked        = false;
 let fiveDayDate     = null;
 let selectedFood    = {};
 let editingEntry    = {}; // meal -> index being edited
+let currentDate     = null; // ladattu päivä (YYYY-MM-DD)
+let lastSeenToday   = null; // "tänään" viimeksi kun sovellus oli näkyvissä
+let loadSeq         = 0;    // estää vanhan latauksen tuloksen ylikirjoittamasta uudempaa
+let ensureDayPromise = null;
 
 function setStatus(msg, type='') {
   const el = document.getElementById('statusMsg');
@@ -810,6 +842,26 @@ function setStatus(msg, type='') {
   el.className = 'status-bar' + (type ? ' '+type : '');
   if (type === 'ok') setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 2500);
 }
+
+// =============================================
+// Apufunktiot
+// =============================================
+// HTML-tekstin ja -attribuuttien suojaus (nimet voivat sisältää ' " < > &)
+function esc(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+// Arvo inline-onclickin argumentiksi: onclick="f(${jsArg(x)})"
+function jsArg(v) { return esc(JSON.stringify(v)); }
+
+// Päivämäärät paikallisessa ajassa (ei UTC:ssä), muodossa YYYY-MM-DD
+function localDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function parseLocalDate(s) {
+  const [y, m, d] = s.split('-').map(Number);
+  return new Date(y, m-1, d);
+}
+function todayStr() { return localDateStr(new Date()); }
 
 // =============================================
 // Init
@@ -828,8 +880,9 @@ async function init() {
     await loadPresets();
     await loadIngredients();
     buildMealSections();
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayStr();
     document.getElementById('date').value = today;
+    lastSeenToday = today;
     await loadDay(today);
   } catch(e) { setStatus('Virhe: '+e.message, 'error'); }
 }
@@ -966,34 +1019,6 @@ function buildQuickPicks() {
 // =============================================
 // Pikahaku
 // =============================================
-function filterFoods(meal, targetEl, dropdownEl, filterMeal) {
-  // Overloaded: can be called with just meal (uses defaults) or with explicit elements
-  const searchEl = targetEl || document.getElementById('search-'+meal);
-  const drop = dropdownEl || document.getElementById('dropdown-'+meal);
-  const mealFilter = filterMeal || meal;
-  const q = searchEl.value.toLowerCase().trim();
-  const opts = Object.entries(foodsDB)
-    .filter(([name, f]) => f.meal_types.includes(mealFilter) && (
-      f.label.toLowerCase().includes(q) || name.toLowerCase().includes(q)
-    ))
-    .sort(([,a],[,b]) => a.label.localeCompare(b.label,'fi'));
-
-  drop.innerHTML = '';
-  if (!opts.length) {
-    drop.innerHTML = '<div class="search-option no-results">Ei tuloksia</div>';
-  } else {
-    opts.forEach(([name, f], i) => {
-      const div = document.createElement('div');
-      div.className = 'search-option' + (i === 0 ? ' active' : '');
-      div.textContent = f.label;
-      div.dataset.name = name;
-      drop.appendChild(div);
-    });
-  }
-  drop.classList.add('open');
-}
-
-// Simple overload for default meal section search
 function filterFoods(meal) {
   const q    = document.getElementById('search-'+meal).value.toLowerCase().trim();
   const drop = document.getElementById('dropdown-'+meal);
@@ -1104,7 +1129,10 @@ function toggleMeal(meal) {
 // Päivän lataus
 // =============================================
 async function loadDay(dateStr) {
-  dayId = null;
+  const seq = ++loadSeq;
+  currentDate     = dateStr;
+  dayId           = null;
+  ensureDayPromise = null;
   dayEntries      = { aamupala:[], lounas:[], valipalat:[], illallinen:[], iltapala:[] };
   trainingEntries = [];
   selectedFood    = {};
@@ -1112,15 +1140,20 @@ async function loadDay(dateStr) {
   setStatus('Ladataan...');
 
   try {
-    const days = await sbGet(`days?date=eq.${dateStr}&select=*`);
+    const days = await sbGet(`days?date=eq.${dateStr}&select=*&order=id.asc`);
+    if (seq !== loadSeq) return; // käyttäjä vaihtoi jo toiseen päivään
     if (days.length > 0) {
-      dayId = days[0].id;
+      const ids = days.map(d => d.id);
+      dayId = ids[0];
+      // Jos samalle päivälle on syntynyt useampi rivi, luetaan kaikkien kirjaukset
+      const idFilter = ids.join(',');
       const [entries, trainings] = await Promise.all([
-        sbGet(`food_entries?day_id=eq.${dayId}&select=*,foods(name,kcal_per_100g,carbs_per_100g,fat_per_100g)`),
-        sbGet(`training_entries?day_id=eq.${dayId}&select=*`)
+        sbGet(`food_entries?day_id=in.(${idFilter})&select=*,foods(name,kcal_per_100g,carbs_per_100g,fat_per_100g)&order=id.asc`),
+        sbGet(`training_entries?day_id=in.(${idFilter})&select=*&order=id.asc`)
       ]);
+      if (seq !== loadSeq) return;
       entries.forEach(e => {
-        if (dayEntries[e.meal]) dayEntries[e.meal].push({ entryId:e.id, name:e.foods.name, grams:e.grams, food_id:e.food_id });
+        if (dayEntries[e.meal] && e.foods) dayEntries[e.meal].push({ entryId:e.id, name:e.foods.name, grams:e.grams, food_id:e.food_id });
       });
       trainingEntries = trainings.map(t => ({ entryId:t.id, name:t.name, kcal:t.kcal }));
       lockDay();
@@ -1129,7 +1162,10 @@ async function loadDay(dateStr) {
       unlockDay();
       setStatus('');
     }
-  } catch(e) { setStatus('Virhe: '+e.message,'error'); }
+  } catch(e) {
+    if (seq !== loadSeq) return;
+    setStatus('Virhe: '+e.message,'error');
+  }
   render();
 
   if (fiveDayDate !== dateStr) {
@@ -1138,12 +1174,38 @@ async function loadDay(dateStr) {
   }
 }
 
+// Varmistaa, että ladatulle päivälle on rivi. Peräkkäiset nopeat lisäykset
+// odottavat samaa luontia, eivätkä luo samaa päivää kahdesti.
 async function ensureDay() {
-  if (dayId) return;
-  const dateStr = document.getElementById('date').value;
-  const result  = await sbPost('days', { date:dateStr, bmr:BMR });
-  dayId = result[0].id;
+  if (dayId) return dayId;
+  if (!ensureDayPromise) {
+    const dateStr = currentDate;
+    const p = (async () => {
+      const existing = await sbGet(`days?date=eq.${dateStr}&select=id&order=id.asc`);
+      const id = existing.length ? existing[0].id : (await sbPost('days', { date:dateStr, bmr:BMR }))[0].id;
+      if (currentDate === dateStr) dayId = id;
+      return id;
+    })();
+    ensureDayPromise = p;
+    p.catch(() => {}).finally(() => { if (ensureDayPromise === p) ensureDayPromise = null; });
+  }
+  return ensureDayPromise;
 }
+
+// Kun sovellus tuodaan taustalta esiin (esim. kotivalikon sovellus aamulla),
+// siirrytään uuteen päivään, jos käyttäjä oli katsomassa "tätä päivää".
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !lastSeenToday) return;
+  const today = todayStr();
+  if (today !== lastSeenToday) {
+    const dateEl = document.getElementById('date');
+    if (dateEl.value === lastSeenToday) {
+      dateEl.value = today;
+      loadDay(today);
+    }
+    lastSeenToday = today;
+  }
+});
 
 // =============================================
 // Ruoan lisäys / poisto / muokkaus
@@ -1157,9 +1219,11 @@ async function addFood(meal) {
   if (!grams || grams <= 0) return;
   setStatus('Lisätään...');
   try {
-    await ensureDay();
+    const forDate = currentDate;
+    const dId    = await ensureDay();
     const food   = foodsDB[name];
-    const result = await sbPost('food_entries', { day_id:dayId, meal, food_id:food.id, grams, source:'browser' });
+    const result = await sbPost('food_entries', { day_id:dId, meal, food_id:food.id, grams, source:'browser' });
+    if (currentDate !== forDate) return;
     dayEntries[meal].push({ entryId:result[0].id, name, grams, food_id:food.id });
     document.getElementById('search-'+meal).value = '';
     ginp.value = '';
@@ -1258,8 +1322,10 @@ async function addTraining() {
   const kcal = parseInt(document.getElementById('trainingKcal').value);
   if (!name || !kcal) return;
   try {
-    await ensureDay();
-    const result = await sbPost('training_entries', { day_id:dayId, name, kcal });
+    const forDate = currentDate;
+    const dId = await ensureDay();
+    const result = await sbPost('training_entries', { day_id:dId, name, kcal });
+    if (currentDate !== forDate) return;
     trainingEntries.push({ entryId:result[0].id, name, kcal });
     document.getElementById('trainingName').value = '';
     document.getElementById('trainingKcal').value = '';
@@ -1314,7 +1380,7 @@ function render() {
         box.innerHTML += renderEditRow(meal, i, e, f);
       } else {
         box.innerHTML += `<div class="food-item">
-          <span class="food-item-name">${f.label}</span>
+          <span class="food-item-name">${esc(f.label)}</span>
           <span class="food-item-meta">${e.grams}g · ${Math.round(k)} kcal · ${Math.round(c)} hh · ${Math.round(r2)} r</span>
           <span class="food-item-actions">
             <button class="edit-btn" onclick="startEditFood('${meal}',${i})" title="Muokkaa">✏️</button>
@@ -1333,7 +1399,7 @@ function render() {
     trainingEntries.forEach((t,i) => {
       trainKcal += t.kcal;
       tBox.innerHTML += `<div class="food-item">
-        <span class="food-item-name">${t.name}</span>
+        <span class="food-item-name">${esc(t.name)}</span>
         <span class="food-item-meta">${t.kcal} kcal</span>
         <button class="danger" onclick="removeTraining(${i})">✕</button>
       </div>`;
@@ -1368,12 +1434,12 @@ function renderEditRow(meal, i, entry, food) {
   const foodOptions = Object.entries(foodsDB)
     .filter(([,f]) => f.meal_types.includes(meal))
     .sort(([,a],[,b]) => a.label.localeCompare(b.label,'fi'))
-    .map(([name, f]) => `<option value="${name}" ${name===entry.name?'selected':''}>${f.label}</option>`)
+    .map(([name, f]) => `<option value="${esc(name)}" ${name===entry.name?'selected':''}>${esc(f.label)}</option>`)
     .join('');
 
   return `<div class="food-item-edit">
     <div class="edit-food-header">
-      <span class="edit-food-label">Muokkaa: ${food.label}</span>
+      <span class="edit-food-label">Muokkaa: ${esc(food.label)}</span>
       <div class="edit-food-actions">
         <button class="primary" onclick="saveEditFood('${meal}',${i})" title="Tallenna">✓</button>
         <button class="ghost" onclick="cancelEditFood('${meal}')" title="Peruuta">✕</button>
@@ -1430,7 +1496,7 @@ function togglePresetPicker(meal) {
     matching.forEach(p => {
       const div = document.createElement('div');
       div.className = 'preset-pick-item';
-      div.innerHTML = `<div class="preset-pick-name">${p.name}</div>`;
+      div.innerHTML = `<div class="preset-pick-name">${esc(p.name)}</div>`;
       div.onclick = () => applyPreset(meal, p);
       picker.appendChild(div);
     });
@@ -1447,15 +1513,19 @@ async function applyPreset(meal, preset) {
   closePresetPicker(meal);
   setStatus('Lisätään vakioateria...');
   try {
-    await ensureDay();
-    for (const item of preset.items) {
-      const f = foodsDB[item.food_name];
-      if (!f) continue;
-      const result = await sbPost('food_entries', {
-        day_id: dayId, meal, food_id: f.id, grams: item.grams, source: 'preset'
-      });
-      dayEntries[meal].push({ entryId: result[0].id, name: item.food_name, grams: item.grams, food_id: f.id });
-    }
+    const items = preset.items.filter(it => foodsDB[it.food_name]);
+    if (!items.length) { setStatus('Vakioaterian ruokia ei löytynyt', 'error'); return; }
+    const forDate = currentDate;
+    const dId = await ensureDay();
+    // Kaikki rivit yhdellä pyynnöllä: joko kaikki tallentuvat tai ei mikään
+    const result = await sbPost('food_entries', items.map(it => ({
+      day_id: dId, meal, food_id: foodsDB[it.food_name].id, grams: it.grams, source: 'preset'
+    })));
+    if (currentDate !== forDate) return;
+    const nameById = Object.fromEntries(Object.entries(foodsDB).map(([n, f]) => [f.id, n]));
+    result.forEach(r => {
+      dayEntries[meal].push({ entryId: r.id, name: nameById[r.food_id], grams: r.grams, food_id: r.food_id });
+    });
     setStatus(`${preset.name} lisätty ✓`, 'ok');
     render();
   } catch(e) { setStatus('Virhe: '+e.message, 'error'); }
@@ -1488,16 +1558,16 @@ function renderPresetsModalList() {
     html += '<div class="preset-list">';
     presetsDB.forEach((p, pi) => {
       const mealLabels = p.meal_types.map(m => MEAL_LABELS[m] || m).join(', ');
-      const foodsList = p.items.map(it => `<div class="preset-card-food-item"><span>${it.food_label}</span> ${it.grams}g</div>`).join('');
+      const foodsList = p.items.map(it => `<div class="preset-card-food-item"><span>${esc(it.food_label)}</span> ${it.grams}g</div>`).join('');
       html += `<div class="preset-card" id="preset-card-${pi}">
         <div class="preset-card-header">
           <div class="preset-card-toggle" onclick="document.getElementById('preset-card-${pi}').classList.toggle('expanded')">
-            <div class="preset-card-name">${p.name} <span class="preset-card-chevron">▼</span></div>
-            <div class="preset-card-meals">${mealLabels}</div>
+            <div class="preset-card-name">${esc(p.name)} <span class="preset-card-chevron">▼</span></div>
+            <div class="preset-card-meals">${esc(mealLabels)}</div>
           </div>
           <div class="preset-card-actions">
-            <button class="edit-btn" onclick="renderPresetEditForm('${p.id}')" title="Muokkaa">✏️</button>
-            <button class="danger" onclick="deletePreset('${p.id}')" title="Poista">✕</button>
+            <button class="edit-btn" onclick="renderPresetEditForm(${jsArg(p.id)})" title="Muokkaa">✏️</button>
+            <button class="danger" onclick="deletePreset(${jsArg(p.id)})" title="Poista">✕</button>
           </div>
         </div>
         ${p.items.length ? `<div class="preset-card-foods">${foodsList}</div>` : ''}
@@ -1543,7 +1613,7 @@ function renderPresetForm(title, name, mealTypes, items) {
   let itemsHtml = '';
   presetFormItems.forEach((it, i) => {
     itemsHtml += `<div class="preset-builder-item">
-      <span class="preset-builder-item-name">${it.food_label}</span>
+      <span class="preset-builder-item-name">${esc(it.food_label)}</span>
       <span class="preset-builder-item-grams">${it.grams}g</span>
       <button class="danger" onclick="removePresetFormItem(${i})">✕</button>
     </div>`;
@@ -1554,7 +1624,7 @@ function renderPresetForm(title, name, mealTypes, items) {
   content.innerHTML = `
     <div class="modal-field">
       <label class="preset-section-label">Nimi</label>
-      <input type="text" id="preset-name" value="${name}" placeholder="esim. Normaali aamupala">
+      <input type="text" id="preset-name" value="${esc(name)}" placeholder="esim. Normaali aamupala">
     </div>
     <div class="modal-field">
       <label class="preset-section-label">Ateriatyypit</label>
@@ -1715,7 +1785,7 @@ function addPresetFormItem() {
   let html = '';
   presetFormItems.forEach((it, i) => {
     html += `<div class="preset-builder-item">
-      <span class="preset-builder-item-name">${it.food_label}</span>
+      <span class="preset-builder-item-name">${esc(it.food_label)}</span>
       <span class="preset-builder-item-grams">${it.grams}g</span>
       <button class="danger" onclick="removePresetFormItem(${i})">✕</button>
     </div>`;
@@ -1736,7 +1806,7 @@ function removePresetFormItem(i) {
   let html = '';
   presetFormItems.forEach((it, idx) => {
     html += `<div class="preset-builder-item">
-      <span class="preset-builder-item-name">${it.food_label}</span>
+      <span class="preset-builder-item-name">${esc(it.food_label)}</span>
       <span class="preset-builder-item-grams">${it.grams}g</span>
       <button class="danger" onclick="removePresetFormItem(${idx})">✕</button>
     </div>`;
@@ -1751,26 +1821,28 @@ async function savePresetForm() {
   if (!mealTypes.length) { alert('Valitse vähintään yksi ateriatyyppi.'); return; }
   if (!presetFormItems.length) { alert('Lisää vähintään yksi ruoka.'); return; }
 
+  const validItems = presetFormItems.filter(it => foodsDB[it.food_name]);
+  if (!validItems.length) { alert('Vakioaterian ruokia ei löytynyt tietokannasta.'); return; }
+  const rowsFor = presetId => validItems.map(it => ({ preset_id: presetId, food_id: foodsDB[it.food_name].id, grams: it.grams }));
+
   setStatus('Tallennetaan...');
   try {
     if (presetFormEditId) {
-      // Update existing preset
+      // 1) Lisää uudet rivit ensin (yksi pyyntö). Jos tämä epäonnistuu, vanha vakioateria säilyy ennallaan.
+      const oldItems = presetsDB.find(p => String(p.id) === String(presetFormEditId))?.items || [];
+      await sbPost('meal_preset_items', rowsFor(presetFormEditId));
+      // 2) Poista vanhat rivit vasta sitten, id:n perusteella
+      if (oldItems.length) await sbDelete(`meal_preset_items?id=in.(${oldItems.map(it => it.id).join(',')})`);
       await sbPatch(`meal_presets?id=eq.${presetFormEditId}`, { name, meal_types: mealTypes });
-      // Delete old items, insert new
-      await sbDelete(`meal_preset_items?preset_id=eq.${presetFormEditId}`);
-      for (const item of presetFormItems) {
-        const f = foodsDB[item.food_name];
-        if (!f) continue;
-        await sbPost('meal_preset_items', { preset_id: presetFormEditId, food_id: f.id, grams: item.grams });
-      }
     } else {
-      // Create new preset
       const result = await sbPost('meal_presets', { name, meal_types: mealTypes });
       const presetId = result[0].id;
-      for (const item of presetFormItems) {
-        const f = foodsDB[item.food_name];
-        if (!f) continue;
-        await sbPost('meal_preset_items', { preset_id: presetId, food_id: f.id, grams: item.grams });
+      try {
+        await sbPost('meal_preset_items', rowsFor(presetId));
+      } catch (err) {
+        // Ei jätetä tyhjää vakioateriaa roikkumaan
+        await sbDelete(`meal_presets?id=eq.${presetId}`).catch(() => {});
+        throw err;
       }
     }
     await loadPresets();
@@ -1800,17 +1872,19 @@ async function renderFiveDaySummary(dateStr) {
 
   const dates = [];
   for (let i=1; i<=5; i++) {
-    const d = new Date(dateStr);
+    const d = parseLocalDate(dateStr);
     d.setDate(d.getDate()-i);
-    dates.push(d.toISOString().split('T')[0]);
+    dates.push(localDateStr(d));
   }
 
   try {
     const datesFilter = dates.map(d=>`"${d}"`).join(',');
-    const days = await sbGet(`days?date=in.(${datesFilter})&select=id,date,bmr`);
+    const days = await sbGet(`days?date=in.(${datesFilter})&select=id,date,bmr&order=id.asc`);
+    if (fiveDayDate !== dateStr) return; // päivä vaihtui latauksen aikana
 
+    // Päivä → kaikki sen rivit (tavallisesti yksi)
     const dayMap = {};
-    days.forEach(d => { dayMap[d.date] = d; });
+    days.forEach(d => { (dayMap[d.date] = dayMap[d.date] || []).push(d); });
 
     const dayIds = days.map(d=>d.id);
     let entriesMap = {}, trainingsMap = {};
@@ -1834,18 +1908,20 @@ async function renderFiveDaySummary(dateStr) {
     let tKcal=0, tCarbs=0, tFat=0;
     let html = '';
 
-    dates.forEach(date => {
-      const d       = new Date(date);
-      const label   = d.toLocaleDateString('fi',{weekday:'short',day:'numeric',month:'numeric'});
-      const dayRow  = dayMap[date];
-      if (!dayRow) { html += noCard(label); return; }
+    if (fiveDayDate !== dateStr) return;
 
-      const entries   = entriesMap[dayRow.id]  || [];
-      const trainings = trainingsMap[dayRow.id] || [];
+    dates.forEach(date => {
+      const d       = parseLocalDate(date);
+      const label   = d.toLocaleDateString('fi',{weekday:'short',day:'numeric',month:'numeric'});
+      const dayRows = dayMap[date];
+      if (!dayRows) { html += noCard(label); return; }
+
+      const entries   = dayRows.flatMap(r => entriesMap[r.id]  || []);
+      const trainings = dayRows.flatMap(r => trainingsMap[r.id] || []);
       let fK=0,fC=0,fF=0;
-      entries.forEach(e=>{ fK+=e.grams*e.foods.kcal_per_100g/100; fC+=e.grams*e.foods.carbs_per_100g/100; fF+=e.grams*e.foods.fat_per_100g/100; });
+      entries.forEach(e=>{ if (!e.foods) return; fK+=e.grams*e.foods.kcal_per_100g/100; fC+=e.grams*e.foods.carbs_per_100g/100; fF+=e.grams*e.foods.fat_per_100g/100; });
       const tk = trainings.reduce((s,t)=>s+t.kcal,0);
-      const nK = Math.round(fK-(dayRow.bmr+tk));
+      const nK = Math.round(fK-(dayRows[0].bmr+tk));
       const nC = Math.round(fC-CARB_TARGET);
       const nF = Math.round(fF-FAT_TARGET);
       tKcal+=nK; tCarbs+=nC; tFat+=nF;
@@ -1861,7 +1937,8 @@ async function renderFiveDaySummary(dateStr) {
     total.innerHTML = `Yhteensä: <span>${tKcal>0?'+':''}${tKcal} kcal</span> · <span>${tCarbs>0?'+':''}${tCarbs} hh</span> · <span>${tFat>0?'+':''}${tFat} r</span>`;
 
   } catch(e) {
-    grid.innerHTML = `<div style="color:var(--neg);font-size:0.7rem;grid-column:1/-1">Virhe: ${e.message}</div>`;
+    if (fiveDayDate !== dateStr) return;
+    grid.innerHTML = `<div style="color:var(--neg);font-size:0.7rem;grid-column:1/-1">Virhe: ${esc(e.message)}</div>`;
   }
 }
 
@@ -1992,10 +2069,10 @@ function renderIngredientsModalList() {
   } else {
     ingList.forEach(([name, ing]) => {
       html += `<div class="ingredient-card">
-        <span class="ingredient-card-name">${ing.label}</span>
+        <span class="ingredient-card-name">${esc(ing.label)}</span>
         <span class="ingredient-card-meta">${ing.kcal} kcal · ${ing.carbs} hh · ${ing.fat} r /100g</span>
-        <button class="edit-btn" onclick="renderIngredientEditForm('${name}')" title="Muokkaa">✏️</button>
-        <button class="danger" onclick="deleteIngredient('${name}')" title="Poista">✕</button>
+        <button class="edit-btn" onclick="renderIngredientEditForm(${jsArg(name)})" title="Muokkaa">✏️</button>
+        <button class="danger" onclick="deleteIngredient(${jsArg(name)})" title="Poista">✕</button>
       </div>`;
     });
   }
@@ -2022,11 +2099,11 @@ function renderIngredientForm(titleText, name, label, kcal, carbs, fat, editName
   content.innerHTML = `
     <div class="modal-field">
       <label class="preset-section-label">Nimi (tunniste)</label>
-      <input type="text" id="ing-name" value="${name}" placeholder="esim. kananrinta" ${editName ? 'disabled style="opacity:0.6"' : ''}>
+      <input type="text" id="ing-name" value="${esc(name)}" placeholder="esim. kananrinta" ${editName ? 'disabled style="opacity:0.6"' : ''}>
     </div>
     <div class="modal-field">
       <label class="preset-section-label">Näyttönimi</label>
-      <input type="text" id="ing-label" value="${label}" placeholder="esim. Kananrinta">
+      <input type="text" id="ing-label" value="${esc(label)}" placeholder="esim. Kananrinta">
     </div>
     <div class="modal-field">
       <label class="preset-section-label">Kalorit / 100g</label>
@@ -2042,7 +2119,7 @@ function renderIngredientForm(titleText, name, label, kcal, carbs, fat, editName
     </div>
     <div class="modal-actions">
       <button class="ghost" onclick="renderIngredientsModalList()">Peruuta</button>
-      <button class="primary" onclick="${editName ? `updateIngredient('${editName}')` : 'submitNewIngredient()'}">${editName ? 'Tallenna' : 'Lisää'}</button>
+      <button class="primary" onclick="${editName ? `updateIngredient(${jsArg(editName)})` : 'submitNewIngredient()'}">${editName ? 'Tallenna' : 'Lisää'}</button>
     </div>
   `;
   if (!editName) document.getElementById('ing-name').focus();
@@ -2127,7 +2204,7 @@ function renderRecipeFoodForm() {
   let itemsHtml = '';
   recipeFormItems.forEach((it, i) => {
     itemsHtml += `<div class="preset-builder-item">
-      <span class="preset-builder-item-name">${it.ing_label}</span>
+      <span class="preset-builder-item-name">${esc(it.ing_label)}</span>
       <span class="preset-builder-item-grams">${it.grams}g</span>
       <button class="danger" onclick="removeRecipeItem(${i})">✕</button>
     </div>`;
@@ -2346,16 +2423,10 @@ async function submitRecipeFood() {
     });
     const foodId = result[0].id;
 
-    // Save recipe items as reference
-    for (const item of recipeFormItems) {
-      const ing = ingredientsDB[item.ing_name];
-      if (!ing) continue;
-      await sbPost('recipe_items', {
-        food_id: foodId,
-        ingredient_id: ing.id,
-        grams: item.grams
-      });
-    }
+    // Tallenna reseptin ainekset viitteeksi (yksi pyyntö)
+    const recipeRows = recipeFormItems.filter(it => ingredientsDB[it.ing_name])
+      .map(it => ({ food_id: foodId, ingredient_id: ingredientsDB[it.ing_name].id, grams: it.grams }));
+    if (recipeRows.length) await sbPost('recipe_items', recipeRows);
 
     // Update local cache
     foodsDB[name] = {
@@ -2431,26 +2502,71 @@ async function exportJSON() {
 // =============================================
 // JSON import
 // =============================================
+// Tuo päivät JSON-viennistä. Päivät, joilla on jo kirjauksia, ohitetaan,
+// joten saman tiedoston tuominen uudelleen ei tuplaa mitään.
 async function importJSON(e) {
-  const file=e.target.files[0]; if(!file) return;
-  const data=JSON.parse(await file.text());
-  setStatus('Tuodaan...'); let count=0;
+  const input = e.target;
+  const file = input.files[0];
+  input.value = ''; // sama tiedosto voidaan valita uudelleen
+  if (!file) return;
+
+  let data;
   try {
-    for(const [dateStr,day] of Object.entries(data)){
-      let existing=await sbGet(`days?date=eq.${dateStr}&select=id`);
-      let dId=existing.length>0?existing[0].id:(await sbPost('days',{date:dateStr,bmr:day.bmr||BMR}))[0].id;
-      for(const f of day.foods||[]){
-        const entry=Object.entries(foodsDB).find(([n])=>n===f.name);
-        if(!entry) continue;
-        await sbPost('food_entries',{day_id:dId,meal:f.meal,food_id:entry[1].id,grams:f.grams,source:f.source||'import'});
-      }
-      for(const t of day.trainings||[]) await sbPost('training_entries',{day_id:dId,name:t.name,kcal:t.kcal});
-      count++;
+    data = JSON.parse(await file.text());
+  } catch {
+    setStatus('Tiedosto ei ole kelvollista JSONia', 'error'); return;
+  }
+  const isDate = s => /^\d{4}-\d{2}-\d{2}$/.test(s);
+  if (!data || typeof data !== 'object' || Array.isArray(data) || !Object.keys(data).every(isDate)) {
+    setStatus('Tiedosto ei ole Ruokaseurannan JSON-vienti', 'error'); return;
+  }
+  const dates = Object.keys(data).sort();
+  if (!dates.length) { setStatus('Tiedostossa ei ole päiviä', 'error'); return; }
+
+  setStatus('Tarkistetaan...');
+  try {
+    // Mitkä päivät ovat jo olemassa ja onko niillä kirjauksia
+    const existingDays = await sbGet(`days?date=in.(${dates.map(d => `"${d}"`).join(',')})&select=id,date&order=id.asc`);
+    const idsByDate = {};
+    existingDays.forEach(d => { (idsByDate[d.date] = idsByDate[d.date] || []).push(d.id); });
+    const hasData = new Set();
+    if (existingDays.length) {
+      const idFilter = existingDays.map(d => d.id).join(',');
+      const [fe, te] = await Promise.all([
+        sbGet(`food_entries?day_id=in.(${idFilter})&select=day_id`),
+        sbGet(`training_entries?day_id=in.(${idFilter})&select=day_id`)
+      ]);
+      [...fe, ...te].forEach(r => hasData.add(r.day_id));
     }
-    setStatus(`Tuotu ${count} päivää ✓`,'ok');
-    await loadDay(document.getElementById('date').value);
-  } catch(err){ setStatus('Virhe: '+err.message,'error'); }
-  e.target.value='';
+    const skip = dates.filter(d => (idsByDate[d] || []).some(id => hasData.has(id)));
+    const toImport = dates.filter(d => !skip.includes(d));
+    const unknown = new Set();
+    toImport.forEach(d => (data[d].foods || []).forEach(f => { if (!foodsDB[f.name]) unknown.add(f.name); }));
+
+    let msg = `Tuodaan ${toImport.length} päivää (${dates[0]} – ${dates[dates.length-1]}).`;
+    if (skip.length)    msg += `\n\nOhitetaan ${skip.length} päivää, joilla on jo kirjauksia.`;
+    if (unknown.size)   msg += `\n\nNäitä ruokia ei löydy tietokannasta, ne ohitetaan:\n${[...unknown].join(', ')}`;
+    if (!toImport.length) { alert(msg); setStatus(''); return; }
+    if (!confirm(msg + '\n\nJatketaanko?')) { setStatus(''); return; }
+
+    setStatus('Tuodaan...');
+    let count = 0;
+    for (const dateStr of toImport) {
+      const day = data[dateStr];
+      const dId = idsByDate[dateStr]?.[0] ?? (await sbPost('days', { date: dateStr, bmr: day.bmr || BMR }))[0].id;
+      const foods = (day.foods || []).filter(f => foodsDB[f.name] && MEALS.includes(f.meal) && f.grams > 0)
+        .map(f => ({ day_id: dId, meal: f.meal, food_id: foodsDB[f.name].id, grams: f.grams, source: f.source || 'import' }));
+      const trainings = (day.trainings || []).filter(t => t.name && t.kcal)
+        .map(t => ({ day_id: dId, name: t.name, kcal: t.kcal }));
+      if (foods.length)     await sbPost('food_entries', foods);
+      if (trainings.length) await sbPost('training_entries', trainings);
+      count++;
+      setStatus(`Tuodaan... ${count}/${toImport.length}`);
+    }
+    setStatus(`Tuotu ${count} päivää ✓`, 'ok');
+    fiveDayDate = null;
+    await loadDay(currentDate);
+  } catch (err) { setStatus('Virhe: ' + err.message, 'error'); }
 }
 
 function dlBlob(content,filename,type){
@@ -2461,7 +2577,10 @@ function dlBlob(content,filename,type){
 // =============================================
 // Päivän vaihto
 // =============================================
-document.getElementById('date').addEventListener('change', e => loadDay(e.target.value));
+document.getElementById('date').addEventListener('change', e => {
+  if (!e.target.value) { e.target.value = currentDate || todayStr(); return; }
+  loadDay(e.target.value);
+});
 
 init();
 </script>
